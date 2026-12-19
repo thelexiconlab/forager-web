@@ -29,7 +29,19 @@ frequencypath = 'data/lexical_data/USE_frequencies.csv'
 phonpath = 'data/lexical_data/USE_phonological_matrix.csv'
 
 # Global Variables
-switch_methods = ['simdrop','multimodal','norms_associative', 'norms_categorical', 'delta', 'slope_difference', 'pei', 'all']
+# 'all' (every method with its full parameter grid) is only offered by the forager CLI: it is too slow for the website
+switch_methods = ['simdrop','multimodal','norms_associative', 'norms_categorical', 'delta', 'slope_difference', 'pei']
+ALL_METHODS_MESSAGE = ("Running all methods at once is only available in the forager command-line tool "
+                       "(python run_foraging.py --switch all), because it takes too long on the website. "
+                       "Please select one method.")
+
+# PEI grid of the website: 4 x 4 x 9 = 144 combinations instead of the 1,089 of the forager CLI (alpha and beta
+# 0-1 in steps of 0.1, prior 0.1-0.9). Prior changes far more switch decisions than alpha or beta (on the
+# Lundin et al. 2023 data, 7-18% of decisions per 0.1 step of prior in its middle range, about 2% for alpha
+# and beta), so it keeps all its values. Every combination is also in the CLI grid, with the same method name.
+PEI_GRID = {'alpha': np.array([0.0, 0.3, 0.7, 1.0]),
+            'beta': np.array([0.0, 0.3, 0.7, 1.0]),
+            'prior': np.round(np.arange(0.1, 1.0, 0.1), 10)}
 
 # Parameters required by each parametric switch method when param_mode == 'specific'
 specific_params = {'multimodal': ['alpha'], 'delta': ['rise', 'fall'], 'pei': ['alpha', 'beta', 'prior']}
@@ -82,11 +94,12 @@ def get_lexical_data():
     labels = pd.read_csv(frequencypath, header=None)[0].values.tolist()
     return norms, similarity_matrix, phon_matrix, frequency_list, labels
 
-def calculate_switch(switch, fluency_list, semantic_similarity, phon_similarity, norms, times=None, alpha=np.arange(0, 1.1, 0.1), rise=np.arange(0, 1.25, 0.25), fall=np.arange(0, 1.25, 0.25), pei_beta=np.arange(0, 1.1, 0.1), pei_prior=np.arange(0.1, 1.0, 0.1), return_probabilities=False):
+def calculate_switch(switch, fluency_list, semantic_similarity, phon_similarity, norms, times=None, alpha=np.arange(0, 1.1, 0.1), rise=np.arange(0, 1.25, 0.25), fall=np.arange(0, 1.25, 0.25), pei_alpha=PEI_GRID['alpha'], pei_beta=PEI_GRID['beta'], pei_prior=PEI_GRID['prior'], return_probabilities=False):
     '''
     1. Check if specified switch model is valid
     2. Return set of switches, including parameter value, if required
-    switch_methods = ['simdrop','multimodal','norms_associative', 'norms_categorical', 'delta', 'slope_difference', 'pei', 'all']
+    switch_methods = ['simdrop','multimodal','norms_associative', 'norms_categorical', 'delta', 'slope_difference', 'pei']
+    alpha is the multimodal grid; pei_alpha, pei_beta and pei_prior are the PEI grid.
 
     return_probabilities: if True, also return a list aligned with switch_vecs holding the PEI
         posterior P(cluster) array for PEI vectors and None for other methods.
@@ -100,27 +113,25 @@ def calculate_switch(switch, fluency_list, semantic_similarity, phon_similarity,
             switch=switch_methods)
         raise Exception(ex_str)
 
-    run_all = switch == 'all'
-
-    if switch == 'simdrop' or run_all:
+    if switch == 'simdrop':
         switch_names.append('simdrop')
         switch_vecs.append(switch_simdrop(fluency_list, semantic_similarity))
 
-    if switch == 'multimodal' or run_all:
+    if switch == 'multimodal':
         for i, a in enumerate(alpha):
             switch_names.append('multimodal_alpha={alpha}'.format(alpha=a))
             switch_vecs.append(switch_multimodal(
                 fluency_list, semantic_similarity, phon_similarity, a))
 
-    if switch == 'norms_associative' or run_all:
+    if switch == 'norms_associative':
         switch_names.append('norms_associative')
         switch_vecs.append(switch_norms_associative(fluency_list, norms))
 
-    if switch == 'norms_categorical' or run_all:
+    if switch == 'norms_categorical':
         switch_names.append('norms_categorical')
         switch_vecs.append(switch_norms_categorical(fluency_list, norms))
 
-    if switch == 'delta' or run_all:
+    if switch == 'delta':
         for i, r in enumerate(rise):
             for j, f in enumerate(fall):
                 switch_names.append(
@@ -133,15 +144,15 @@ def calculate_switch(switch, fluency_list, semantic_similarity, phon_similarity,
     if times is not None:
         slope_decisions, precomputed_slope_diffs = switch_slope_difference(fluency_list, times)
 
-    if switch == 'slope_difference' or run_all:
+    if switch == 'slope_difference':
         if times is not None:
             switch_names.append("slope_difference")
             # one decision per item; all 2 (undefined) when the times cannot be used
             switch_vecs.append(slope_decisions)
 
-    if switch == 'pei' or run_all:
+    if switch == 'pei':
         if times is not None:
-            for i, a in enumerate(alpha):
+            for i, a in enumerate(pei_alpha):
                 for j, b in enumerate(pei_beta):
                     for k, p in enumerate(pei_prior):
                         switch_names.append("pei_alpha={alpha}_beta={beta}_prior={prior}".format(alpha=a, beta=b, prior=p))
@@ -224,7 +235,7 @@ def check_param_values(switch, param_mode, param_values):
     Returns an error message if the parameter values needed by the selected switch method in
     'specific' mode are missing or out of range, or None if they are valid.
     alpha, beta, rise and fall must be in [0, 1]; prior must be in [0.1, 0.9] (the range of the grid).
-    Grid mode and methods without parameters (including 'all', which always uses the grids) need no values.
+    Grid mode and methods without parameters need no values.
     """
     if param_mode not in ('grid', 'specific'):
         return "Invalid parameter mode '{}': use 'grid' or 'specific'.".format(param_mode)
@@ -264,17 +275,17 @@ def run_switch(data, switch, param_mode='grid', param_values=None):
     alpha = np.round(np.arange(0, 1.1, 0.1), 10)
     rise = np.round(np.arange(0, 1.25, 0.25), 10)
     fall = np.round(np.arange(0, 1.25, 0.25), 10)
-    pei_beta = np.round(np.arange(0, 1.1, 0.1), 10)
-    pei_prior = np.round(np.arange(0.1, 1.0, 0.1), 10)
+    pei_alpha, pei_beta, pei_prior = PEI_GRID['alpha'], PEI_GRID['beta'], PEI_GRID['prior']
 
     # Specific values replace the grids of the parameters used by the selected method
     if param_mode == 'specific' and switch in specific_params:
-        if 'alpha' in specific_params[switch]:
+        if switch == 'multimodal':
             alpha = np.array([param_values['alpha']])
         if switch == 'delta':
             rise = np.array([param_values['rise']])
             fall = np.array([param_values['fall']])
         if switch == 'pei':
+            pei_alpha = np.array([param_values['alpha']])
             pei_beta = np.array([param_values['beta']])
             pei_prior = np.array([param_values['prior']])
 
@@ -310,7 +321,7 @@ def run_switch(data, switch, param_mode='grid', param_values=None):
 
         # history_vars contains sim_list, sim_history, freq_list, freq_history,phon_list, phon_history
         switch_names, switch_vecs, slope_diffs, switch_probs = calculate_switch(switch, fl_list, history_vars[0], history_vars[4], norms, times=times,
-                                                     alpha=alpha, rise=rise, fall=fall, pei_beta=pei_beta, pei_prior=pei_prior,
+                                                     alpha=alpha, rise=rise, fall=fall, pei_alpha=pei_alpha, pei_beta=pei_beta, pei_prior=pei_prior,
                                                      return_probabilities=True)
 
         # Add slope differences to lexical results (from precomputed values)

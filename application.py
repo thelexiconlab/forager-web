@@ -118,6 +118,8 @@ def upload_file():
                 except ValueError:
                     return jsonify({'error': "Parameter '{}' must be a number (got '{}').".format(key, val)}), 400
 
+        if request.form.get('selected-switch') == 'all':
+            return jsonify({'error': ALL_METHODS_MESSAGE}), 400
         if 'selected-switch' in request.form:
             # never fall back to default values when specific values are missing or out of range
             param_error = check_param_values(request.form['selected-switch'], param_mode, param_values)

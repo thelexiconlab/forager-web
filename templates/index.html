@@ -296,7 +296,7 @@
                 else if(selectedOption === 'get-switch'){
                     payload.append('selected-switch', selectedSwitch);
                     payload.append('selected-oov', $scope.OOVchoice);
-                    // specific values only apply to multimodal, delta and pei; 'all' always uses the grids
+                    // specific values only apply to multimodal, delta and pei
                     var specific = $scope.usesSpecificParams();
                     payload.append('param-mode', specific ? 'specific' : 'grid');
                     if (specific) {
@@ -412,10 +412,9 @@
                         <option value="multimodal">Multimodal Similarity-drop</option>
                         <option value="slope_difference">Slope Difference</option>
                         <option value="pei">Probabilistic Evidence Integration (PEI)</option>
-                        <option value="all">all</option>
                     </select>
 
-                    <div ng-show="selectedSwitch === 'slope_difference' || selectedSwitch === 'pei' || selectedSwitch === 'all'" style="margin-top: 10px;">
+                    <div ng-show="selectedSwitch === 'slope_difference' || selectedSwitch === 'pei'" style="margin-top: 10px;">
                         <p><b>Timing data options</b> (required for Slope Difference and PEI methods):</p>
                         <label>Time type:
                             <select ng-model="timeType" ng-init="timeType='cumulative'">
@@ -467,12 +466,11 @@
                             </div>
                             <p ng-show="paramError()" style="color: red; font-weight: bold;">{{ paramError() }}</p>
                         </div>
+                        <p ng-show="paramMode === 'grid' && selectedSwitch === 'pei'" style="margin-top: 8px;">
+                            <b>Note:</b> the PEI grid search on the website uses alpha and beta of 0, 0.3, 0.7 and 1, and prior from 0.1 to 0.9 in steps of 0.1 (144 combinations).
+                            The forager command-line tool runs the full grid (alpha and beta from 0 to 1 in steps of 0.1) and can run all methods at once.
+                        </p>
                     </div>
-
-                    <p ng-show="selectedSwitch === 'all'" style="margin-top: 10px;">
-                        <b>Note:</b> with <i>all</i>, the parametric methods (Multimodal Similarity-drop, Delta Similarity and PEI) are run over their full parameter grids.
-                        To use specific parameter values, select a single method.
-                    </p>
                 </div>
                 
             

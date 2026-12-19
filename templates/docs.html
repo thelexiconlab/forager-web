@@ -92,7 +92,13 @@ Consecutive repeats within a list (e.g., cat, cat) are flagged in the evaluation
     <li><b>Probabilistic Evidence Integration (PEI)</b>, which combines similarity and timing evidence. Similarity evidence is the weighted sum of semantic and phonological similarity (alpha, 0–1, is the weight of semantic similarity), and timing evidence is the slope difference described above; both are standardized within each list (robust z-scores). The two are combined in log-odds space, weighted by beta (0–1, the weight of similarity versus timing evidence), starting from a prior probability of clustering (prior, 0.1–0.9). The result is the posterior probability that each item continues a cluster, P(cluster); an item is a switch when P(cluster) &lt; 0.5. This method requires response times.</li>
   </ol>
 
-  <p>For the methods with parameters (multimodal similarity drop, delta similarity, and PEI), the main page lets the user either enter specific parameter values or run a grid search over all combinations of alpha and beta from 0 to 1 in steps of 0.1, prior from 0.1 to 0.9 in steps of 0.1, and rise and fall thresholds from 0 to 1 in steps of 0.25. When <i>all</i> methods are selected, the grid search is always used.</p>
+  <p>For the methods with parameters (multimodal similarity drop, delta similarity, and PEI), the main page lets the user either enter specific parameter values or run a grid search over all combinations of the parameter values below:</p>
+  <ul>
+    <li>multimodal similarity drop: alpha from 0 to 1 in steps of 0.1;</li>
+    <li>delta similarity: rise and fall thresholds from 0 to 1 in steps of 0.25;</li>
+    <li>PEI: alpha and beta of 0, 0.3, 0.7 and 1, and prior from 0.1 to 0.9 in steps of 0.1 (144 combinations). The prior changes many more switch decisions than alpha or beta, so the grid keeps all its values and fewer of the others.</li>
+  </ul>
+  <p>The website runs one method at a time. The forager command-line tool can run all methods at once and uses a finer PEI grid (alpha and beta from 0 to 1 in steps of 0.1, 1,089 combinations) that includes every combination above.</p>
 
   The file <code>switch_results.csv</code> will contain the item-level cluster/switch designations for each method (see <a href="#out">outputs</a> for details).
 

@@ -222,7 +222,7 @@ TIMES_FILE = "ID\titem\tTime\n" + "".join("51\t{}\t{}\n".format(w, t) for w, t i
     "".join("71\t{}\t\n".format(w) for w in ['cat', 'dog', 'mouse', 'zebra'])
 
 
-@pytest.mark.parametrize('switch', ['slope_difference', 'pei', 'all'])
+@pytest.mark.parametrize('switch', ['slope_difference', 'pei'])
 def test_run_model_with_unusable_times(monkeypatch, switch):
     # the lists have missing and tied times, like data/fluency_lists/test-file.txt
     monkeypatch.chdir(REPO_ROOT)
@@ -255,3 +255,40 @@ def test_run_model_error_messages(small_vocab, monkeypatch):
     response = post("SID,entry\n1,cat\n1,dog\n")
     assert response.status_code == 500
     assert response.get_json()['error'].startswith("Sorry! forager could not process your file")
+
+
+# ---------------------------------------------------------------- method grids and 'all'
+
+GRID_FILE = "SID,entry,time\n" + "".join("1,{},{}\n".format(w, t) for w, t in zip(
+    ['cat', 'dog', 'mouse', 'zebra', 'goat', 'hen'], [1.0, 2.5, 3.0, 5.5, 6.0, 9.0]))
+
+
+def run_switch_names(switch, param_mode='grid', param_values=None):
+    from run_foraging_web import run_switch
+    df, report, data, counts = evaluate(GRID_FILE)
+    switch_results, lexical_results = run_switch(data, switch, param_mode, param_values)
+    return switch_results['Switch_Method'].unique().tolist()
+
+
+def test_pei_grid_of_the_website(monkeypatch):
+    monkeypatch.chdir(REPO_ROOT)
+    names = run_switch_names('pei')
+    expected = ["pei_alpha={}_beta={}_prior={}".format(a, b, p / 10)
+                for a in (0.0, 0.3, 0.7, 1.0) for b in (0.0, 0.3, 0.7, 1.0) for p in range(1, 10)]
+    assert names == expected   # 144 combinations, named like the CLI's
+    assert len(run_switch_names('multimodal')) == 11   # the multimodal alpha grid is unchanged
+
+
+def test_pei_specific_values_replace_the_pei_grid(monkeypatch):
+    monkeypatch.chdir(REPO_ROOT)
+    names = run_switch_names('pei', 'specific', {'alpha': 0.8, 'beta': 0.5, 'prior': 0.5})
+    assert names == ["pei_alpha=0.8_beta=0.5_prior=0.5"]
+
+
+def test_all_methods_are_not_run_on_the_website(small_vocab):
+    from application import application
+    response = application.test_client().post('/run-model', data={
+        'filename': (upload("SID,entry\n1,cat\n1,dog\n"), 'f.csv'), 'selected-oov': 'exclude',
+        'selected-switch': 'all'}, content_type='multipart/form-data')
+    assert response.status_code == 400
+    assert response.get_json()['error'].startswith("Running all methods at once is only available in the forager command-line tool")

@@ -65,7 +65,9 @@ Timing data can be provided as cumulative times or inter-response times (IRT), i
 | Slope Difference | None | Yes |
 | Probabilistic Evidence Integration (PEI) | alpha (0-1), beta (0-1), prior (0.1-0.9; prior probability of clustering) | Yes |
 
-For methods with parameters (multimodal, delta, PEI), you can either set specific parameter values or run a grid search over a range of values. Specific values can have any number of decimals but must be within the ranges above; if a value is missing or out of range, the page shows a message and does not submit, and the server rejects the request (HTTP 400) instead of using a default. When `all` methods are selected, the parametric methods always run over their full grids.
+For methods with parameters (multimodal, delta, PEI), you can either set specific parameter values or run a grid search over a range of values. Specific values can have any number of decimals but must be within the ranges above; if a value is missing or out of range, the page shows a message and does not submit, and the server rejects the request (HTTP 400) instead of using a default. The grids are: multimodal alpha 0-1 in steps of 0.1; delta rise and fall 0-1 in steps of 0.25; PEI alpha and beta 0, 0.3, 0.7 and 1, and prior 0.1-0.9 in steps of 0.1 (144 combinations). The prior changes many more switch decisions than alpha or beta, so the PEI grid keeps all its values and fewer of the others.
+
+The website runs one method at a time. Running all methods at once (`all`) and the full PEI grid (alpha and beta 0-1 in steps of 0.1, 1,089 combinations) are only available in the forager command-line tool, because they take too long on the server. A request with `all` is rejected (HTTP 400) with a message pointing to the CLI.
 
 ## Output
 
