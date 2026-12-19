@@ -62,7 +62,10 @@ class SimpleDBStack(Stack):
                 # Use this (2 lines) to configure manually
                 configuration_source = apprunner.ConfigurationSourceType.API,
                 code_configuration_values=apprunner.CodeConfigurationValues(
-                    runtime=apprunner.Runtime.PYTHON_3,
+                    # Python 3.11 managed runtime ("revised build": only /app is kept from the
+                    # build stage, so packages are installed into /app/deps, see BUILD_COMMAND).
+                    # Runtime.of also works with CDK versions that lack Runtime.PYTHON_311.
+                    runtime=apprunner.Runtime.of('PYTHON_311'),
                     start_command=START_COMMAND,
                     build_command=BUILD_COMMAND,
                     environment_variables = {

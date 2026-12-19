@@ -15,7 +15,7 @@ numpy = "==1.24.1"
 pandas = "==1.5.3"
 python-dateutil = "==2.8.2"
 pytz = "==2022.7.1"
-regex = "==2022.10.31"
+regex = "==2024.11.6"
 scipy = "==1.10.0"
 six = "==1.16.0"
 tqdm = "==4.64.1"
@@ -26,7 +26,7 @@ requests = "<2.30.0"
 #tensorflow = "*"
 #tensorflow_hub = "*"
 alive_progress = "3.2"
-wordfreq = "==3.0.3"
+wordfreq = "==3.1.1"
 
 [dev-packages]
 aws-cdk-lib = ">=2.0.0"
@@ -35,6 +35,8 @@ cdk-nag = ">=2.0.0"
 "aws-cdk.aws-apprunner-alpha" = "*"
 pytest = "*"
 
-# Don't uncomment: This is a reminder that AWS AppRunner uses Python 3.8
+# AWS App Runner runs this app on its Python 3.11 runtime (python311, see
+# infrastructure/infrastructure.py); these pins also install on Python 3.8.
+# Don't uncomment: pipenv would then refuse to lock on any other Python version.
 #[requires]
 #python_version = "3.11"
