@@ -345,8 +345,9 @@
                             fontWeight: 'bold'
                         };
                     $scope.resultsErrorMessage = "Sorry! We could not process the results due to a technical error. Please try again.";
-                    // show the server's message for invalid requests (e.g., parameter values out of range)
-                    if (response && response.status === 400 && response.data) {
+                    // show the server's message when there is one (invalid requests, e.g. parameter values
+                    // out of range or nothing left to analyze, and unexpected errors)
+                    if (response && response.data) {
                         try {
                             var body = JSON.parse(new TextDecoder('utf-8').decode(new Uint8Array(response.data)));
                             if (body.error) {

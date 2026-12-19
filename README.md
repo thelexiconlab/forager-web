@@ -51,7 +51,7 @@ SID,entry,time
 2,tiger,5.2
 ```
 
-Timing data can be provided as cumulative times or inter-response times (IRT), in seconds or milliseconds. These options are configurable in the web interface when a timing-based method is selected.
+Timing data can be provided as cumulative times or inter-response times (IRT), in seconds or milliseconds. These options are configurable in the web interface when a timing-based method is selected. Inter-response times are added up within each list before items are removed during cleaning, so removed items still count towards the times of later items. The timing methods cannot use a list with a missing or non-numeric time, a time earlier than the one before it, or two items with the same time: every item of such a list is coded 2 (undefined) by Slope Difference and PEI, and the evaluation message names these lists.
 
 ## Available Switch Methods
 

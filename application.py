@@ -147,7 +147,17 @@ def upload_file():
 
 
 
-# Compute results files. Returns Zipfile containing outputs, or none if error.  
+def evaluation_error(evaluation_message, replacement_df):
+    """The 400 response sent when there is nothing to analyze: the file could not be evaluated
+    (evaluation_message then explains why) or no items are left after evaluation."""
+    if replacement_df.empty:
+        message = evaluation_message
+    else:
+        message = "No items are left in your data after evaluation, so there is nothing to analyze."
+    return jsonify({'error': message}), 400
+
+
+# Compute results files. Returns the zip file of the outputs, or a JSON error message and status code.
 def get_results(file, switch, oov_choice, time_type='cumulative', time_units='s', param_mode='grid', param_values=None, remove_repeats=False):
 
     # Prepare data and run model for selected features
@@ -155,8 +165,7 @@ def get_results(file, switch, oov_choice, time_type='cumulative', time_units='s'
         if switch != "sims":
             evaluation_message, replacement_df, data_df, data_lists_local = get_evaluation_message(file, oov_choice, time_type=time_type, time_units=time_units, remove_repeats=remove_repeats)
             if not data_lists_local:
-                # the file could not be evaluated, or no items are left after evaluation
-                return None
+                return evaluation_error(evaluation_message, replacement_df)
             switch_results, lexical_results = run_switch(data_lists_local, switch, param_mode=param_mode, param_values=param_values)
             ind_stats = indiv_desc_stats(lexical_results, switch_results)
             agg_stats = agg_desc_stats(switch_results)
@@ -172,8 +181,7 @@ def get_results(file, switch, oov_choice, time_type='cumulative', time_units='s'
         elif switch == "sims":
             evaluation_message, replacement_df, data_df, data_lists_local = get_evaluation_message(file, oov_choice, time_type=time_type, time_units=time_units, remove_repeats=remove_repeats)
             if not data_lists_local:
-                # the file could not be evaluated, or no items are left after evaluation
-                return None
+                return evaluation_error(evaluation_message, replacement_df)
             sim_results = run_sims(data_lists_local)
             ind_stats = indiv_desc_stats(sim_results)
             forager_vocab = pd.read_csv("data/lexical_data/vocab.csv")
@@ -183,8 +191,11 @@ def get_results(file, switch, oov_choice, time_type='cumulative', time_units='s'
                        "processed_data": data_df,
                        "forager_vocab": forager_vocab}
         
-    except: 
-        return None
+    except Exception:
+        # log the traceback (App Runner application logs) and tell the user something went wrong
+        application.logger.exception("run-model failed for file %r with switch %r", file.filename, switch)
+        return jsonify({'error': "Sorry! forager could not process your file because of an unexpected error. "
+                                 "Please check your file, or contact us if the problem persists."}), 500
 
     # Compress results into zip file
     filename_head = file.filename.split(".")[0]

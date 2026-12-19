@@ -9,7 +9,7 @@
 
 from forager.switch import switch_delta, switch_multimodal, switch_simdrop, switch_norms_associative, switch_norms_categorical, switch_slope_difference, switch_pei, cluster_lengths
 from forager.cues import create_history_variables, get_oov_sims
-from forager.utils import evaluate_web_data, cleaning_summary, add_unk
+from forager.utils import evaluate_web_data, cleaning_summary, timing_summary, add_unk
 import pandas as pd
 import numpy as np
 import os
@@ -65,6 +65,7 @@ def get_evaluation_message(file, oov_choice='exclude', time_type='cumulative', t
     lines = cleaning_summary(counts, oov_choice)
     if lines == ["We found all items from your data in our vocabulary."]:
         lines = ["Congrats! We have found all items from your data in our vocabulary."]
+    lines += timing_summary(data_lists)
     message += "\n\n".join(lines)
     if counts['kept'] == 0:
         message += "\n\nNo items are left in your data after evaluation, so there is nothing to analyze."
@@ -130,15 +131,13 @@ def calculate_switch(switch, fluency_list, semantic_similarity, phon_similarity,
     # Precompute slope differences once (used by slope_difference, PEI, and lexical output)
     precomputed_slope_diffs = None
     if times is not None:
-        _, precomputed_slope_diffs = switch_slope_difference(fluency_list, times)
+        slope_decisions, precomputed_slope_diffs = switch_slope_difference(fluency_list, times)
 
     if switch == 'slope_difference' or run_all:
         if times is not None:
             switch_names.append("slope_difference")
-            decisions = [2]
-            for i in range(len(precomputed_slope_diffs)):
-                decisions.append(1 if precomputed_slope_diffs[i] < 0 else 0)
-            switch_vecs.append(decisions)
+            # one decision per item; all 2 (undefined) when the times cannot be used
+            switch_vecs.append(slope_decisions)
 
     if switch == 'pei' or run_all:
         if times is not None:

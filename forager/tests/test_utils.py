@@ -1,5 +1,7 @@
 import io
 import os
+from zipfile import ZipFile
+import numpy as np
 import pandas as pd
 import pytest
 from forager.utils import *
@@ -160,3 +162,96 @@ def test_evaluate_route_passes_remove_repeats(small_vocab):
         'filename': (upload("SID,entry\n1,cat\n1,cat\n"), 'f.csv'), 'selected-oov': 'exclude',
         'remove-repeats': 'true'}, content_type='multipart/form-data')
     assert 'We removed 1 consecutive repeat(s)' in response.get_json()['message']
+
+
+# ---------------------------------------------------------------- response times
+
+def test_cumulative_times_per_list_in_seconds():
+    df = pd.DataFrame({'SID': [1, 1, 1, 2, 2], 'entry': ['a', 'b', 'c', 'd', 'e'],
+                       'time': [1000, 2000, 500, 300, 'n/a']})
+    assert cumulative_times(df, 'cumulative', 'ms').tolist()[:4] == [1.0, 2.0, 0.5, 0.3]
+    assert np.isnan(cumulative_times(df, 'cumulative', 'ms').iloc[4])   # not a number
+    irt = cumulative_times(df, 'irt', 's')
+    assert irt.tolist()[:4] == [1000, 3000, 3500, 300]   # restarts for each list
+    assert np.isnan(irt.iloc[4])
+    with pytest.raises(ValueError):
+        cumulative_times(df, 'total', 's')
+
+
+def test_cumulative_irt_times_are_computed_per_timepoint_and_keep_the_index():
+    df = pd.DataFrame({'SID': [1, 1, 1, 1], 'timepoint': [1, 1, 2, 2], 'entry': ['a', 'b', 'c', 'd'],
+                       'time': [1.0, 2.0, 3.0, 4.0]}, index=[10, 11, 12, 13])
+    times = cumulative_times(df, 'irt', 's')
+    assert times.index.tolist() == [10, 11, 12, 13]
+    assert times.tolist() == [1.0, 3.0, 3.0, 7.0]
+
+
+def test_check_times():
+    assert check_times([1.0, 2.5, 4.0]) is None
+    assert check_times([1.0, np.nan, 4.0]) == 'missing'
+    assert check_times([1.0, 3.0, 2.0]) == 'decreasing'
+    assert check_times([1.0, 1.0, 2.0]) == 'tied'
+
+
+def test_timing_summary_names_the_lists_with_unusable_times():
+    data = [(1, ['cat', 'dog'], [1.0, 2.0]), (2, ['cat', 'dog'], [1.0, np.nan]),
+            ((3, 1), ['cat', 'dog'], [2.0, 2.0]), ((3, 2), ['cat', 'dog'], [2.0, 1.0]), (4, ['cat'])]
+    lines = timing_summary(data)
+    assert len(lines) == 3
+    assert lines[0].startswith("1 list(s) have missing or non-numeric times: 2.")
+    assert lines[1].startswith("1 list(s) have a time earlier than the one before it: 3 (timepoint 2).")
+    assert lines[2].startswith("1 list(s) have two or more items with the same time: 3 (timepoint 1).")
+    assert timing_summary(data[:1]) == []
+
+
+def test_irt_times_of_removed_rows_still_count(small_vocab):
+    df, report, data, counts = evaluate("SID,entry,time\n1,cat,1\n1,qwxzy,2\n1,dog,3\n", time_type='irt')
+    assert data == [(1, ['cat', 'dog'], [1.0, 6.0])]   # the removed item's 2 s still count
+    assert df['time'].tolist() == [1, 3]   # the processed data keeps the times as given
+
+
+def test_evaluation_message_reports_unusable_times(small_vocab):
+    from run_foraging_web import get_evaluation_message
+    message, report, df, data = get_evaluation_message(upload("SID,entry,time\n1,cat,1\n1,dog,1\n2,cat,\n2,dog,\n"))
+    assert "1 list(s) have missing or non-numeric times: 2." in message
+    assert "1 list(s) have two or more items with the same time: 1." in message
+
+
+TIMES_FILE = "ID\titem\tTime\n" + "".join("51\t{}\t{}\n".format(w, t) for w, t in zip(
+    ['cat', 'dog', 'mouse', 'zebra', 'goat', 'hen'], ['1', '1', '2', '', '', ''])) + \
+    "".join("71\t{}\t\n".format(w) for w in ['cat', 'dog', 'mouse', 'zebra'])
+
+
+@pytest.mark.parametrize('switch', ['slope_difference', 'pei', 'all'])
+def test_run_model_with_unusable_times(monkeypatch, switch):
+    # the lists have missing and tied times, like data/fluency_lists/test-file.txt
+    monkeypatch.chdir(REPO_ROOT)
+    from application import application
+    response = application.test_client().post('/run-model', data={
+        'filename': (upload(TIMES_FILE), 'times.txt'), 'selected-oov': 'exclude', 'selected-switch': switch},
+        content_type='multipart/form-data')
+    assert response.status_code == 200
+    with ZipFile(io.BytesIO(response.data)) as zf:
+        switches = pd.read_csv(zf.open('switch_results.csv'))
+    timing = switches[switches['Switch_Method'].str.match('slope_difference|pei')]
+    assert len(timing) > 0 and (timing['Switch_Value'] == 2).all()
+
+
+def test_run_model_error_messages(small_vocab, monkeypatch):
+    import application as app
+    client = app.application.test_client()
+
+    def post(text):
+        return client.post('/run-model', data={'filename': (upload(text), 'f.csv'), 'selected-oov': 'exclude',
+                                               'selected-switch': 'simdrop'}, content_type='multipart/form-data')
+
+    response = post("SID,entry\n1,qwxzy\n")
+    assert response.status_code == 400
+    assert response.get_json()['error'] == "No items are left in your data after evaluation, so there is nothing to analyze."
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(app, 'run_switch', fail)
+    response = post("SID,entry\n1,cat\n1,dog\n")
+    assert response.status_code == 500
+    assert response.get_json()['error'].startswith("Sorry! forager could not process your file")
