@@ -64,6 +64,7 @@
             $scope.showResultsButton = false; // Initialize the flag for showing the "Get Results" button
 
             $scope.OOVchoice = ''; // Initialize the selected OOV choice
+            $scope.options = { removeRepeats: false }; // cleaning options sent with every request
 
             // Specific parameter values needed by each parametric switch method, with their valid ranges
             var paramSpecs = {
@@ -218,6 +219,7 @@
                 var payload = new FormData();
                 payload.append('filename', file);
                 payload.append('selected-oov', oov_choice);
+                payload.append('remove-repeats', $scope.options.removeRepeats ? 'true' : 'false');
                 payload.append('time-type', $scope.timeType || 'cumulative');
                 payload.append('time-units', $scope.timeUnits || 's');
 
@@ -285,6 +287,7 @@
             $scope.retrieveResults = function (file, selectedOption, selectedSwitch) {
                 var payload = new FormData();
                 payload.append('filename', file);
+                payload.append('remove-repeats', $scope.options.removeRepeats ? 'true' : 'false');
                 
                 if(selectedOption === 'get-sims' && $scope.OOVchoice !== 'process'){
                     payload.append('selected-sims', 'sims');
@@ -491,6 +494,7 @@
                         <!--<option value="process">Generate on the fly</option>-->
                         <option value="random">Assign mean vector to OOV</option>
                     </select>
+                    <br><label><input type="checkbox" ng-model="options.removeRepeats" /> Remove consecutive repeats within a list (e.g. "cat, cat" becomes "cat"). Repeats are listed in the evaluation results either way.</label>
                     <!-- Pass the selected choice to the evaluateDataButton function -->
                     <button id="eval-data-button" ng-click="evaluateDataButton(userChoice)" ng-show="userFile && userChoice">Check Data</button>
                     <div ng-show="isLoadingEvaluation" class="loading-container active"></div>

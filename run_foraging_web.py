@@ -9,7 +9,7 @@
 
 from forager.switch import switch_delta, switch_multimodal, switch_simdrop, switch_norms_associative, switch_norms_categorical, switch_slope_difference, switch_pei, cluster_lengths
 from forager.cues import create_history_variables, get_oov_sims
-from forager.utils import evaluate_web_data
+from forager.utils import evaluate_web_data, cleaning_summary, add_unk
 import pandas as pd
 import numpy as np
 import os
@@ -37,55 +37,40 @@ specific_params = {'multimodal': ['alpha'], 'delta': ['rise', 'fall'], 'pei': ['
 # Methods
 
 
-def get_evaluation_message(file, oov_choice='exclude', time_type='cumulative', time_units='s'):
+def get_evaluation_message(file, oov_choice='exclude', time_type='cumulative', time_units='s', remove_repeats=False):
     """
-    Returns text feedback on replacements and truncations that would be made within data.
-    Returns error message if evaluation was not successful.
+    Returns text feedback on the cleaning of the data (removed rows, replacements, repeats and OOV
+    items), the evaluation results, the processed data and the fluency lists.
+    If the file cannot be evaluated, returns an error message, two empty DataFrames and an empty list.
     """
-    message = ""
-
     try:
-
-        data_df, replacement_df, data_lists = evaluate_web_data(file, oov_choice=oov_choice, time_type=time_type, time_units=time_units)
-        
-    
-        exclude_count = (replacement_df["evaluation"] == "EXCLUDE").sum()    
-        unk_count = (replacement_df["evaluation"] == "UNK").sum()        
-        trunc_count = (replacement_df["evaluation"] == "TRUNCATE").sum()        
-        replacement_count = (replacement_df["evaluation"] == "REPLACE").sum()
-        
-
-        # inform user about detected columns
-        detected_cols = list(data_df.columns)
-        if 'timepoint' in detected_cols and 'time' in detected_cols:
-            message += "We detected columns: SID, entry, timepoint, and time (timing data).\n"
-        elif 'time' in detected_cols:
-            message += "We detected columns: SID, entry, and time (timing data).\n"
-        elif 'timepoint' in detected_cols:
-            message += "We detected columns: SID, entry, and timepoint.\n"
-        
-        if (replacement_count + trunc_count + exclude_count + unk_count == 0):
-            message += "Congrats! We have found all items from your data in our vocabulary."
-        else:
-        
-            message += "We found reasonable replacements for " + str(replacement_count)+ " item(s) in your data. \n\nAdditionally, "
-
-            if(oov_choice == 'exclude'):
-                message += "you chose to " + oov_choice + " OOV items."
-                message += " We found " + str(exclude_count) + " such instance(s) across all lists."
-            elif(oov_choice == 'truncate'):
-                message += "you chose to " + oov_choice + " the list after any OOV items. "
-                message += " We found " + str(trunc_count) + " such instance(s) across all lists."
-            else:
-                # oov_choice == 'random'
-                message += "you chose to assign a random vector to any OOV items."            
-                message += " We found " + str(unk_count) + " such item(s) and assigned them a random vector, across all lists."
-
-        message += "\n\nThe data set after evaluation AND the dataset that will be used for analysis are available for download by clicking the button below."
-
+        data_df, replacement_df, data_lists, counts = evaluate_web_data(
+            file, oov_choice=oov_choice, time_type=time_type, time_units=time_units, remove_repeats=remove_repeats)
     except Exception as e:
         message = "Error while evaluating data. Please check that your file is properly formatted."
-    
+        if str(e).startswith("Required column"):
+            message += " " + str(e)
+        return message, pd.DataFrame(), pd.DataFrame(), []
+
+    message = ""
+    # inform user about detected columns
+    detected_cols = list(data_df.columns)
+    if 'timepoint' in detected_cols and 'time' in detected_cols:
+        message += "We detected columns: SID, entry, timepoint, and time (timing data).\n"
+    elif 'time' in detected_cols:
+        message += "We detected columns: SID, entry, and time (timing data).\n"
+    elif 'timepoint' in detected_cols:
+        message += "We detected columns: SID, entry, and timepoint.\n"
+
+    lines = cleaning_summary(counts, oov_choice)
+    if lines == ["We found all items from your data in our vocabulary."]:
+        lines = ["Congrats! We have found all items from your data in our vocabulary."]
+    message += "\n\n".join(lines)
+    if counts['kept'] == 0:
+        message += "\n\nNo items are left in your data after evaluation, so there is nothing to analyze."
+
+    message += "\n\nThe data set after evaluation AND the dataset that will be used for analysis are available for download by clicking the button below."
+
     return message, replacement_df, data_df, data_lists
 
 def get_lexical_data():
@@ -216,6 +201,10 @@ def run_sims(data):
     """
     # Get Lexical Data needed for executing methods
     norms, similarity_matrix, phon_matrix, frequency_list, labels = get_lexical_data()
+    # items without a vocabulary match become 'UNK' with the 'random' choice; add UNK to the lexical
+    # data only when it is used and missing
+    if any('UNK' in entry[1] for entry in data):
+        labels, similarity_matrix, phon_matrix, frequency_list = add_unk(labels, similarity_matrix, phon_matrix, frequency_list)
     lexical_results = []
     for entry in tqdm(data):
         subj, fl_list = entry[0], entry[1]
@@ -267,6 +256,10 @@ def run_switch(data, switch, param_mode='grid', param_values=None):
         raise ValueError(error)
 
     norms, similarity_matrix, phon_matrix, frequency_list, labels = get_lexical_data()
+    # items without a vocabulary match become 'UNK' with the 'random' choice; add UNK to the lexical
+    # data only when it is used and missing
+    if any('UNK' in entry[1] for entry in data):
+        labels, similarity_matrix, phon_matrix, frequency_list = add_unk(labels, similarity_matrix, phon_matrix, frequency_list)
 
     # Default grids (rounded to remove floating point noise, e.g. 0.30000000000000004)
     alpha = np.round(np.arange(0, 1.1, 0.1), 10)

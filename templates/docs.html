@@ -54,12 +54,19 @@ data using the functions provided in the package or via the Colab interface. </p
 
 <p>All search-related functions in forager rely on the lexical measures mentioned above. 
 Therefore, the items in the fluency lists must be in the stored lexicon (i.e., in the files containing the embeddings, 
-frequencies, and similarity matrices). An out-of-vocabulary (OOV) item is automatically replaced by a close match in the lexicon,
-if forager finds a reasonable replacement. forager classifies a replacement as <i>reasonable</i> if the Levenshtein edit distance 
-between the OOV item and its closest match in the lexicon is two or less (e.g., horses would be replaced by horse). 
-This policy allows correcting for minor variants, plurals, and spelling errors within the fluency lists.
+frequencies, and similarity matrices). Before matching, forager removes rows with a missing SID or entry, normalises each entry
+(accents removed, lowercase, only letters, digits, spaces, hyphens, apostrophes and &amp; kept, repeated spaces collapsed) and removes
+entries of one character or fewer. Each entry is then matched against the lexicon, in this order: an exact match; a match that
+differs only in spaces or hyphens (e.g., polarbear or polar-bear is replaced by polar bear); a regular plural (e.g., horses is
+replaced by horse); and a likely typo, the closest item within 1 edit for entries of 3&ndash;4 characters, 2 edits for 5&ndash;9
+characters and 3 edits for 10 or more (insertions, deletions, substitutions and swaps of adjacent letters). If two or more items are
+equally close (e.g., mose: moose, mouse and mole), forager does not guess: the item is handled as OOV and the candidates are listed
+in the evaluation results. Single words that are
+common English words (e.g., then or plot) are not treated as typos, so they are not replaced by a similar-looking animal.
+Consecutive repeats within a list (e.g., cat, cat) are flagged in the evaluation results, and removed from the analysis if you tick the option to remove them; removed repeats stay in the evaluation results.
+</p>
 
-<p>If the edit distance between the OOV item and the closest match found in the lexicon is more than two, then forager provides
+<p>If no single match is found for an OOV item, then forager provides
   three options to the user: exclude all occurrences of the OOV item, truncate the list(s) at the first occurrence of the OOV item,
   or replace the OOV item with a mean/random vector/label from the lexicon. This random vector (UNK) has a semantic vector that is 
   the centroid of all other vectors in the lexicon and the phonological similarity of this label is the average phonological similarity
@@ -119,7 +126,7 @@ This policy allows correcting for minor variants, plurals, and spelling errors w
     <li>
       <strong>Evaluate/Check Data</strong>: If the user first evaluates the data they wish to analyze, the following files will be available for download via a <code>.zip</code> file:
       <ul>
-        <li><code>evaluation_results.csv</code>: This file will contain the results from <em>forager</em>'s evaluation of all the items in the data against its own vocabulary. The <code>evaluation</code> column in the file will describe whether an exact match to the item was found (FOUND), or a reasonable replacement was made (REPLACE), and how the OOV items were handled based on the user-specified policy (EXCLUDE/TRUNCATE/UNK). The <code>replacement</code> column in the file will describe the specific replacements made to the items.</li>
+        <li><code>evaluation_results.csv</code>: This file will contain the results from <em>forager</em>'s evaluation of all the items in the data against its own vocabulary. The <code>evaluation</code> column in the file will describe whether an exact match to the item was found (FOUND), or a reasonable replacement was made (REPLACE), and how the OOV items were handled based on the user-specified policy (EXCLUDE/TRUNCATE/UNK). The <code>replacement</code> column in the file will describe the specific replacements made to the items. The <code>cleaned</code> column shows the item after normalisation, <code>reason</code> says why an item was flagged (<code>empty</code>, <code>short</code>, <code>repeat</code>, <code>oov</code>, <code>ambiguous</code>, or <code>after_oov</code> for items removed by truncation), <code>match</code> says how a match was found (<code>exact</code>, <code>spacing</code>, <code>plural</code> or <code>typo</code>), <code>candidates</code> lists the equally close items of an ambiguous entry, and <code>repeat</code> marks every consecutive repeat, kept or removed.</li>
         <li><code>processed_data.csv</code>: This file will contain the final data that will be submitted for further analyses to <em>forager</em>. Users should carefully inspect this file to ensure that it aligns with their expectations, and make changes if needed.</li>
         <li><code>forager_vocab.csv</code>: This file contains the vocabulary used by <em>forager</em> to conduct the evaluation. We provide this file so that users can make changes to their data if needed before they proceed with other analyses.</li>
       </ul>
