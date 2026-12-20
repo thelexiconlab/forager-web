@@ -101,6 +101,19 @@ def test_common_english_words_are_not_turned_into_animals(small_vocab):
     assert report['evaluation'].tolist() == ['FOUND', 'EXCLUDE']   # not "hen"
 
 
+def test_matcher_fixes_replace_removed_errors():
+    # optional in the shared matcher; the website passes no fixes yet
+    m = VocabMatcher(VOCAB, FREQS, fixes={'dear': 'moose', 'kat': 'cat', 'yeti': 'bigfoot'})
+    assert m.match('dear') == ('moose', 'fixed')
+    assert m.match('kat') == ('cat', 'fixed')
+    assert m.match('yeti') == (None, None)
+    assert VocabMatcher(VOCAB, FREQS).match('dear') == (None, None)
+    df = pd.DataFrame([(1, 'dear'), (1, 'cat')], columns=['SID', 'entry'])
+    _, report, counts = clean_fluency_data(df, m, 'exclude')
+    assert report['match'].tolist() == ['fixed', 'exact']
+    assert '1 known misspelling(s) or incomplete name(s)' in ' '.join(cleaning_summary(counts, 'exclude'))
+
+
 def test_with_the_website_lexical_data(monkeypatch):
     monkeypatch.chdir(REPO_ROOT)
     df, report, data, counts = evaluate("SID,entry\n1,Dik Dik\n1,ring tailed lemur\n1,polarbears\n1,UNK\n", 'exclude')

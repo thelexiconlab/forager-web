@@ -107,6 +107,8 @@ class VocabMatcher:
     '''
         Matches normalised entries to a vocabulary, trying in order:
             exact    the entry is a vocabulary word
+            fixed    only with fixes: the entry is a word removed from the vocabulary as an error,
+                     replaced by the word given for it ("kuala" -> "koala")
             spacing  the entry differs only in spaces, hyphens or apostrophes ("polarbear", "dik-dik")
             plural   the entry is a regular plural of a vocabulary word ("cats", "polar bears")
             typo     the closest word by Damerau-Levenshtein distance, within 1 edit for entries of
@@ -125,9 +127,13 @@ class VocabMatcher:
         known_words (optional): {match key: set of synonym-group ids} of known words, e.g. from a
         dictionary and a list of category members; keys are _match_key of the normalised word.
         None (the default) leaves typo matching as described above.
+
+        fixes (optional): {removed word: vocabulary word}, e.g. from a vocabulary version's list of
+        removed words (forager.lexicon.vocab_fixes). Replacements that are not in the vocabulary
+        are ignored.
     '''
 
-    def __init__(self, words, frequencies=None, english_guard=True, min_zipf=3.0, known_words=None):
+    def __init__(self, words, frequencies=None, english_guard=True, min_zipf=3.0, known_words=None, fixes=None):
         words = list(words)
         frequencies = list(frequencies) if frequencies is not None else [0] * len(words)
         # 'UNK' (the mean vector used for OOV items) is not something a participant says
@@ -145,6 +151,7 @@ class VocabMatcher:
         self.english_guard = english_guard
         self.min_zipf = min_zipf
         self.known_words = known_words
+        self.fixes = {_match_key(k): v for k, v in (fixes or {}).items() if v in self.words}
         self._cache = {}
         self._candidates = {}
 
@@ -173,6 +180,8 @@ class VocabMatcher:
         if entry in self.words:
             return entry, 'exact'
         key = _match_key(entry)
+        if key in self.fixes:
+            return self.fixes[key], 'fixed'
         if key in self.by_key:
             return self.by_key[key], 'spacing'
         for form in _singular_forms(entry):
@@ -258,7 +267,7 @@ def clean_fluency_data(df, matcher, oov_choice='exclude', remove_repeats=False, 
             report (DataFrame): one row per row of df, with df's index and columns plus 'cleaned'
                 (normalised entry), 'replacement', 'evaluation' (FOUND, REPLACE, EXCLUDE, UNK or
                 TRUNCATE), 'reason' (empty, short, repeat, oov, ambiguous, after_oov or ''),
-                'match' (exact, spacing, plural, typo, variant, user or ''), 'candidates' (the equally
+                'match' (exact, fixed, spacing, plural, typo, variant, user or ''), 'candidates' (the equally
                 close words of an ambiguous entry) and 'repeat' (True for every consecutive
                 repeat, kept or removed).
             counts (dict): number of rows per outcome, for messages (see cleaning_summary).
@@ -361,7 +370,7 @@ def clean_fluency_data(df, matcher, oov_choice='exclude', remove_repeats=False, 
         'repeats_removed': sum(repeat) if remove_repeats else 0,
         'found': count(evaluation, 'FOUND'),
         'replaced': len(replaced),
-        'replaced_by': {m: count(replaced, m) for m in ('spacing', 'plural', 'typo', 'variant', 'user')},
+        'replaced_by': {m: count(replaced, m) for m in ('fixed', 'spacing', 'plural', 'typo', 'variant', 'user')},
         'oov': sum(1 for r in reason if r in ('oov', 'ambiguous')),
         'ambiguous': count(reason, 'ambiguous'),
         'oov_words': len({cleaned[i] for i in range(n) if reason[i] in ('oov', 'ambiguous')}),
@@ -384,7 +393,7 @@ def cleaning_summary(counts, oov_choice):
     if counts['replaced']:
         by = counts['replaced_by']
         parts = [label.format(by[key]) for key, label in (
-            ('spacing', "{} for spacing or hyphens"), ('plural', "{} plural(s)"),
+            ('fixed', "{} known misspelling(s) or incomplete name(s)"), ('spacing', "{} for spacing or hyphens"), ('plural', "{} plural(s)"),
             ('typo', "{} likely typo(s)"), ('variant', "{} spelling variant(s)"),
             ('user', "{} from your corrections")) if by.get(key)]
         lines.append("We found reasonable replacements for {} item(s) in your data ({}).".format(
