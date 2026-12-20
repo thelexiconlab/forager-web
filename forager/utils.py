@@ -115,10 +115,19 @@ class VocabMatcher:
                      and mole), the entry is left unmatched as "ambiguous" and candidates() lists
                      them, most similar spelling first, so the user can choose. Single words that are common English words (wordfreq Zipf frequency >= 3,
                      e.g. "then", "plot") are not typo-matched, so they are not turned into animals.
+            variant  only with known_words: an entry that is itself a known word (e.g. "fennel",
+                     "canadian goose") is not a typo, so it is not typo-matched ("fennel" is not
+                     turned into "penne"). The closest vocabulary word is accepted only if it is a
+                     spelling variant of the entry (they share a synonym group, as "paediatrician"
+                     and "pediatrician") or its plural ("chive" -> "chives").
         Results are cached per entry.
+
+        known_words (optional): {match key: set of synonym-group ids} of known words, e.g. from a
+        dictionary and a list of category members; keys are _match_key of the normalised word.
+        None (the default) leaves typo matching as described above.
     '''
 
-    def __init__(self, words, frequencies=None, english_guard=True, min_zipf=3.0):
+    def __init__(self, words, frequencies=None, english_guard=True, min_zipf=3.0, known_words=None):
         words = list(words)
         frequencies = list(frequencies) if frequencies is not None else [0] * len(words)
         # 'UNK' (the mean vector used for OOV items) is not something a participant says
@@ -135,6 +144,7 @@ class VocabMatcher:
             self.keys_by_length[len(key)].append(key)
         self.english_guard = english_guard
         self.min_zipf = min_zipf
+        self.known_words = known_words
         self._cache = {}
         self._candidates = {}
 
@@ -171,6 +181,26 @@ class VocabMatcher:
                 return word, 'plural'
         if self.english_guard and ' ' not in entry and zipf_frequency(entry, 'en') >= self.min_zipf:
             return None, None
+        found = self._typo_candidates(key)
+        method = 'typo'
+        groups = self._known_groups(entry)
+        if groups is not None:
+            # a known word is not a typo: keep only spelling variants and the entry's plural
+            plurals = {key + 's', key + 'es'}
+            found = [(rank, word) for rank, word in found
+                     if _match_key(word) in plurals or groups & self.known_words.get(_match_key(word), set())]
+            method = 'variant'
+        if not found:
+            return None, None
+        found.sort()
+        closest = [word for rank, word in found if rank[0] == found[0][0][0]]
+        if len(closest) > 1:
+            self._candidates[entry] = closest
+            return None, 'ambiguous'
+        return closest[0], method
+
+    def _typo_candidates(self, key):
+        # vocabulary words within the edit budget of key, with a rank: (distance, spelling similarity, frequency)
         budget = _edit_budget(len(key))
         found = []
         for length in range(len(key) - budget, len(key) + budget + 1):
@@ -184,14 +214,16 @@ class VocabMatcher:
                 rank = (distance, -difflib.SequenceMatcher(None, key, candidate).ratio(),
                         -self.frequency.get(word, 0), candidate)
                 found.append((rank, word))
-        if not found:
-            return None, None
-        found.sort()
-        closest = [word for rank, word in found if rank[0] == found[0][0][0]]
-        if len(closest) > 1:
-            self._candidates[entry] = closest
-            return None, 'ambiguous'
-        return closest[0], 'typo'
+        return found
+
+    def _known_groups(self, entry):
+        # None if known_words is not used or the entry (or a singular of it) is not a known word;
+        # otherwise the synonym groups of the entry
+        if self.known_words is None:
+            return None
+        keys = [_match_key(entry)] + [_match_key(form) for form in _singular_forms(entry)]
+        hits = [self.known_words[k] for k in keys if k in self.known_words]
+        return set().union(*hits) if hits else None
 
 
 def clean_fluency_data(df, matcher, oov_choice='exclude', remove_repeats=False, corrections=None):
@@ -226,7 +258,7 @@ def clean_fluency_data(df, matcher, oov_choice='exclude', remove_repeats=False, 
             report (DataFrame): one row per row of df, with df's index and columns plus 'cleaned'
                 (normalised entry), 'replacement', 'evaluation' (FOUND, REPLACE, EXCLUDE, UNK or
                 TRUNCATE), 'reason' (empty, short, repeat, oov, ambiguous, after_oov or ''),
-                'match' (exact, spacing, plural, typo, user or ''), 'candidates' (the equally
+                'match' (exact, spacing, plural, typo, variant, user or ''), 'candidates' (the equally
                 close words of an ambiguous entry) and 'repeat' (True for every consecutive
                 repeat, kept or removed).
             counts (dict): number of rows per outcome, for messages (see cleaning_summary).
@@ -329,7 +361,7 @@ def clean_fluency_data(df, matcher, oov_choice='exclude', remove_repeats=False, 
         'repeats_removed': sum(repeat) if remove_repeats else 0,
         'found': count(evaluation, 'FOUND'),
         'replaced': len(replaced),
-        'replaced_by': {m: count(replaced, m) for m in ('spacing', 'plural', 'typo', 'user')},
+        'replaced_by': {m: count(replaced, m) for m in ('spacing', 'plural', 'typo', 'variant', 'user')},
         'oov': sum(1 for r in reason if r in ('oov', 'ambiguous')),
         'ambiguous': count(reason, 'ambiguous'),
         'oov_words': len({cleaned[i] for i in range(n) if reason[i] in ('oov', 'ambiguous')}),
@@ -353,7 +385,8 @@ def cleaning_summary(counts, oov_choice):
         by = counts['replaced_by']
         parts = [label.format(by[key]) for key, label in (
             ('spacing', "{} for spacing or hyphens"), ('plural', "{} plural(s)"),
-            ('typo', "{} likely typo(s)"), ('user', "{} from your corrections")) if by[key]]
+            ('typo', "{} likely typo(s)"), ('variant', "{} spelling variant(s)"),
+            ('user', "{} from your corrections")) if by.get(key)]
         lines.append("We found reasonable replacements for {} item(s) in your data ({}).".format(
             counts['replaced'], ", ".join(parts)))
     if counts['repeats']:
