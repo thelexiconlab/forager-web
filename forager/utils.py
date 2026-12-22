@@ -6,6 +6,7 @@ import difflib
 import unicodedata
 from collections import defaultdict
 from wordfreq import zipf_frequency
+from forager.lexicon import read_vocab, vocab_fixes
 
 
 # ===== BEGIN shared input cleaning: keep byte-identical in forager and forager-web utils.py =====
@@ -451,8 +452,14 @@ def add_unk(labels, sim_matrix, phon_matrix, frequency_list, unk_frequency=0.000
 
 # Web version of prepareData: cleans the uploaded file with clean_fluency_data, using the OOV choice
 # selected on the website instead of asking for it.
-def evaluate_web_data(file, oov_choice='exclude', time_type='cumulative', time_units='s', remove_repeats=False):
+def evaluate_web_data(file, oov_choice='exclude', time_type='cumulative', time_units='s', remove_repeats=False,
+                      domain='animals', vocab_version=None, known_words=None):
     '''
+        The entries are matched to the base vocabulary of the domain's vocabulary version (default: the
+        domain's default version, see forager.lexicon). Words that the version removed as errors are
+        replaced with their vocabulary word (match 'fixed'). known_words (forager.category.known_words):
+        entries that are known words are not typo-corrected into other vocabulary words.
+
         Returns:
             df (DataFrame): the processed data used for analysis.
             report (DataFrame): the evaluation results, one row per row of the file.
@@ -472,9 +479,8 @@ def evaluate_web_data(file, oov_choice='exclude', time_type='cumulative', time_u
     # cumulative times are computed before cleaning, so the times of removed rows still count
     times = cumulative_times(df, time_type, time_units) if 'time' in col_map else None
 
-    # load labels
-    labels = pd.read_csv("data/lexical_data/USE_frequencies.csv", names=['word', 'logct'], header=None)
-    matcher = VocabMatcher(labels['word'].values, labels['logct'].values)
+    labels, frequencies, _, _ = read_vocab(domain, vocab_version)
+    matcher = VocabMatcher(labels, frequencies, known_words=known_words, fixes=vocab_fixes(domain, vocab_version))
 
     clean_df, report, counts = clean_fluency_data(df, matcher, oov_choice, remove_repeats)
 

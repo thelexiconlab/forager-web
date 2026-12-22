@@ -32,6 +32,14 @@ for the “animals” category and the web interface works for this category. Ho
 acceptable words and corresponding semantic embeddings for that category and derive the necessary frequency and similarity 
 data using the functions provided in the package or via the Colab interface. </p>
 
+<p>The web interface uses the lexical data of forager 3.0: a vocabulary of 4,140 animal names (vocabulary version 2026-12-21),
+semantic similarities computed as the cosine between GTE embeddings of the words (<code>thenlper/gte-large</code>), phonological similarities
+(from CMU Pronouncing Dictionary pronunciations; a model trained on it, g2p_en, pronounces the words it does not have)
+and word frequencies. Earlier versions of the web interface used Universal Sentence Encoder embeddings and a vocabulary of 2,083 words,
+so their results (similarities, switches and the cleaning of the data) differ from current ones. Every <code>.zip</code> file the
+web interface returns contains <code>run_info.json</code>, which records the vocabulary version and the embedding model used
+(see <a href="#out">outputs</a>).</p>
+
 <p><b>Please note:</b> Columns are identified by their header name (case-insensitive), not by their position:</p>
   <ul>
     <li><b>SID</b> (or <i>id</i>, <i>subject</i>, <i>participant</i>): participant identifier. Required.</li>
@@ -56,13 +64,16 @@ data using the functions provided in the package or via the Colab interface. </p
 Therefore, the items in the fluency lists must be in the stored lexicon (i.e., in the files containing the embeddings, 
 frequencies, and similarity matrices). Before matching, forager removes rows with a missing SID or entry, normalises each entry
 (accents removed, lowercase, only letters, digits, spaces, hyphens, apostrophes and &amp; kept, repeated spaces collapsed) and removes
-entries of one character or fewer. Each entry is then matched against the lexicon, in this order: an exact match; a match that
+entries of one character or fewer. Each entry is then matched against the lexicon, in this order: an exact match; a known misspelling or cut-off name, which is replaced by the right word
+(e.g., kuala is replaced by koala and daschund by dachshund); a match that
 differs only in spaces or hyphens (e.g., polarbear or polar-bear is replaced by polar bear); a regular plural (e.g., horses is
 replaced by horse); and a likely typo, the closest item within 1 edit for entries of 3&ndash;4 characters, 2 edits for 5&ndash;9
 characters and 3 edits for 10 or more (insertions, deletions, substitutions and swaps of adjacent letters). If two or more items are
 equally close (e.g., mose: moose, mouse and mole), forager does not guess: the item is handled as OOV and the candidates are listed
 in the evaluation results. Single words that are
 common English words (e.g., then or plot) are not treated as typos, so they are not replaced by a similar-looking animal.
+Nor are entries that are themselves known words, from Open English WordNet or a list of animal names: dinghy is not replaced by dingo.
+Such an entry is only matched to a vocabulary word that is a spelling variant of it or its plural.
 Consecutive repeats within a list (e.g., cat, cat) are flagged in the evaluation results, and removed from the analysis if you tick the option to remove them; removed repeats stay in the evaluation results.
 </p>
 
@@ -72,8 +83,11 @@ Consecutive repeats within a list (e.g., cat, cat) are flagged in the evaluation
   the centroid of all other vectors in the lexicon and the phonological similarity of this label is the average phonological similarity
   across all other items in the vocabulary. The frequency of this random vector is set to 0.0001.  </p>
 
+<p>The web interface only uses forager's vocabulary. The forager Python package can also add animal names that are missing from its
+vocabulary to a local copy of it, which needs language models that the web interface does not run.</p>
+
 <p>After providing the file containing the fluency lists and specifying an OOV policy, the web interface of forager runs through 
-  the data and provides the evaluation results in a <code>.zip</code> file, which contains three <code>.csv</code> files (see <a href="#out">outputs</a> for details).
+  the data and provides the evaluation results in a <code>.zip</code> file, which contains three <code>.csv</code> files and <code>run_info.json</code> (see <a href="#out">outputs</a> for details).
 </p>
 
 <h2 id="switch">switch methods</h2>
@@ -132,9 +146,10 @@ Consecutive repeats within a list (e.g., cat, cat) are flagged in the evaluation
     <li>
       <strong>Evaluate/Check Data</strong>: If the user first evaluates the data they wish to analyze, the following files will be available for download via a <code>.zip</code> file:
       <ul>
-        <li><code>evaluation_results.csv</code>: This file will contain the results from <em>forager</em>'s evaluation of all the items in the data against its own vocabulary. The <code>evaluation</code> column in the file will describe whether an exact match to the item was found (FOUND), or a reasonable replacement was made (REPLACE), and how the OOV items were handled based on the user-specified policy (EXCLUDE/TRUNCATE/UNK). The <code>replacement</code> column in the file will describe the specific replacements made to the items. The <code>cleaned</code> column shows the item after normalisation, <code>reason</code> says why an item was flagged (<code>empty</code>, <code>short</code>, <code>repeat</code>, <code>oov</code>, <code>ambiguous</code>, or <code>after_oov</code> for items removed by truncation), <code>match</code> says how a match was found (<code>exact</code>, <code>spacing</code>, <code>plural</code> or <code>typo</code>), <code>candidates</code> lists the equally close items of an ambiguous entry, and <code>repeat</code> marks every consecutive repeat, kept or removed.</li>
+        <li><code>evaluation_results.csv</code>: This file will contain the results from <em>forager</em>'s evaluation of all the items in the data against its own vocabulary. The <code>evaluation</code> column in the file will describe whether an exact match to the item was found (FOUND), or a reasonable replacement was made (REPLACE), and how the OOV items were handled based on the user-specified policy (EXCLUDE/TRUNCATE/UNK). The <code>replacement</code> column in the file will describe the specific replacements made to the items. The <code>cleaned</code> column shows the item after normalisation, <code>reason</code> says why an item was flagged (<code>empty</code>, <code>short</code>, <code>repeat</code>, <code>oov</code>, <code>ambiguous</code>, or <code>after_oov</code> for items removed by truncation), <code>match</code> says how a match was found (<code>exact</code>, <code>fixed</code>, <code>spacing</code>, <code>plural</code>, <code>typo</code> or <code>variant</code>, a spelling variant of a known word), <code>candidates</code> lists the equally close items of an ambiguous entry, and <code>repeat</code> marks every consecutive repeat, kept or removed.</li>
         <li><code>processed_data.csv</code>: This file will contain the final data that will be submitted for further analyses to <em>forager</em>. Users should carefully inspect this file to ensure that it aligns with their expectations, and make changes if needed.</li>
-        <li><code>forager_vocab.csv</code>: This file contains the vocabulary used by <em>forager</em> to conduct the evaluation. We provide this file so that users can make changes to their data if needed before they proceed with other analyses.</li>
+        <li><code>forager_vocab.csv</code>: This file contains the vocabulary used by <em>forager</em> to conduct the evaluation. We provide this file so that users can make changes to their data if needed before they proceed with other analyses. The <code>source</code> column is always <code>base</code> on the web interface (in the forager package, it marks the words added to a local vocabulary).</li>
+        <li><code>run_info.json</code>: The settings of the run and the lexical data used: the version of the web interface, the file name, the options selected (OOV policy, removal of repeats, time format, switch method and parameter values), the domain, the embedding model, the vocabulary version, its size and fingerprint (an identifier of the exact word list), whether known words were protected from typo correction, and whether the UNK item was added.</li>
       </ul>
     </li>
     
@@ -143,7 +158,7 @@ Consecutive repeats within a list (e.g., cat, cat) are flagged in the evaluation
       <ul>
         <li><code>lexical_results.csv</code>: This file contains item-wise lexical metrics (semantic similarity, phonological similarity, and word frequency). The semantic and phonological similarities indicate the similarity between the previous item and current item (the first item will have an arbitrary value of .0001), whereas the frequency values indicate the frequency of the current item in the English language (Zipf frequency from the <code>wordfreq</code> package). When response times are provided, this file also contains the cumulative response time (<code>Cumulative_IRT</code>), the inter-response time (<code>IRT</code>), and the slope difference (<code>Slope_Difference</code>; empty for the first item) for each item.</li>
         <li><code>individual_descriptive_stats.csv</code>: This file contains some aggregate metrics at the participant level such as total number of items produced, as well as means/SDs of semantic similarity, phonological similarity, and word frequency.</li>
-        <li>The three files from the evaluation phase (see <a href="#oov">handling OOV words</a> for details).</li>
+        <li>The files from the evaluation phase (see <a href="#oov">handling OOV words</a> for details), with <code>run_info.json</code> describing this run.</li>
       </ul>
     </li>
     
@@ -154,7 +169,7 @@ Consecutive repeats within a list (e.g., cat, cat) are flagged in the evaluation
         <li><code>lexical_results.csv</code>: This file will be identical to the one generated in the <strong>Get Lexical Values</strong> option.</li>
         <li><code>individual_descriptive_stats.csv</code>: In addition to the metrics available from lexical results (mean/SD of lexical values and number of items), this file will also contain the total number of switches and the mean/SD of cluster size for each switch method. A switch item starts a new cluster, so it counts towards the next cluster, not the previous one.</li>
         <li><code>aggregate_descriptive_stats.csv</code>: This file will contain mean/SD for the number of switches (aggregated across all participants) for each switch method.</li>
-        <li>The three files from the evaluation phase (see <a href="#oov">handling OOV words</a> for details).</li>
+        <li>The files from the evaluation phase (see <a href="#oov">handling OOV words</a> for details), with <code>run_info.json</code> describing this run.</li>
       </ul>
     </li>
 

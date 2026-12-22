@@ -10,8 +10,12 @@
 from forager.switch import switch_delta, switch_multimodal, switch_simdrop, switch_norms_associative, switch_norms_categorical, switch_slope_difference, switch_pei, cluster_lengths
 from forager.cues import create_history_variables, get_oov_sims
 from forager.utils import evaluate_web_data, cleaning_summary, timing_summary, add_unk
+from forager.lexicon import DEFAULT_EMBEDDINGS, describe_lexicon, load_lexicon, read_vocab
+from forager.category import known_words
+from forager._version import __version__
 import pandas as pd
 import numpy as np
+import functools
 import os
 from tqdm import tqdm
 
@@ -24,9 +28,13 @@ from tqdm import tqdm
 # Global Path Variabiles
 
 normspath = 'data/norms/animals_snafu_scheme_vocab.csv'
-similaritypath = 'data/lexical_data/USE_semantic_matrix.csv'
-frequencypath = 'data/lexical_data/USE_frequencies.csv'
-phonpath = 'data/lexical_data/USE_phonological_matrix.csv'
+
+# Lexical data of the website (data/lexical_data/animals, see forager.lexicon): the domain's default
+# vocabulary version, GTE embeddings (thenlper/gte-large, as in the forager CLI), the base vocabulary only
+# (the CLI can add new words to its vocabulary; the website cannot) and the known-word rule of the CLI.
+DOMAIN = 'animals'
+EMBEDDINGS = DEFAULT_EMBEDDINGS
+KNOWN_WORD_RULE = True
 
 # Global Variables
 # 'all' (every method with its full parameter grid) is only offered by the forager CLI: it is too slow for the website
@@ -57,7 +65,8 @@ def get_evaluation_message(file, oov_choice='exclude', time_type='cumulative', t
     """
     try:
         data_df, replacement_df, data_lists, counts = evaluate_web_data(
-            file, oov_choice=oov_choice, time_type=time_type, time_units=time_units, remove_repeats=remove_repeats)
+            file, oov_choice=oov_choice, time_type=time_type, time_units=time_units, remove_repeats=remove_repeats,
+            domain=DOMAIN, known_words=known_words(DOMAIN) if KNOWN_WORD_RULE else None)
     except Exception as e:
         message = "Error while evaluating data. Please check that your file is properly formatted."
         if str(e).startswith("Required column"):
@@ -81,18 +90,65 @@ def get_evaluation_message(file, oov_choice='exclude', time_type='cumulative', t
     message += "\n\n".join(lines)
     if counts['kept'] == 0:
         message += "\n\nNo items are left in your data after evaluation, so there is nothing to analyze."
+    message += "\n\n" + lexicon_summary()
 
     message += "\n\nThe data set after evaluation AND the dataset that will be used for analysis are available for download by clicking the button below."
 
     return message, replacement_df, data_df, data_lists
 
+@functools.lru_cache(maxsize=1)
+def _lexicon():
+    # loaded once per process (about 270 MB for the two similarity matrices)
+    return load_lexicon(DOMAIN, EMBEDDINGS)
+
 def get_lexical_data():
+    """
+    Norms, semantic and phonological similarity matrices, frequencies and labels of the website's
+    lexical data. The arrays are copies, because create_history_variables changes its matrices.
+    """
     norms = pd.read_csv(normspath, encoding="unicode-escape")
-    similarity_matrix = np.loadtxt(similaritypath, delimiter=',')
-    frequency_list = np.array(pd.read_csv(frequencypath, header=None, encoding="unicode-escape")[1])
-    phon_matrix = np.loadtxt(phonpath, delimiter=',')
-    labels = pd.read_csv(frequencypath, header=None)[0].values.tolist()
-    return norms, similarity_matrix, phon_matrix, frequency_list, labels
+    lexicon = _lexicon()
+    return (norms, lexicon.semantic_matrix.copy(), lexicon.phonological_matrix.copy(),
+            lexicon.frequencies.copy(), list(lexicon.labels))
+
+def lexicon_info():
+    """The lexical data of the website, as in the forager CLI's run_info.json (without loading the matrices)."""
+    return describe_lexicon(DOMAIN, EMBEDDINGS)
+
+def lexicon_summary():
+    """One line for the evaluation message: the vocabulary and the embedding model."""
+    info = lexicon_info()
+    return "Vocabulary: {}, version {} ({:,} words). Semantic similarity: cosine of {} embeddings.".format(
+        info['domain'], info['vocab_version'], info['vocab_size'], info['embedding_model'])
+
+def get_vocab_table():
+    """forager_vocab.csv: the vocabulary used for the evaluation, with its source (always 'base' on the website)."""
+    labels = read_vocab(DOMAIN)[0]
+    return pd.DataFrame({'vocab': labels, 'source': ['base'] * len(labels)})
+
+def run_info(pipeline, data_file, oov_choice, remove_repeats, time_type=None, time_units=None, switch=None,
+             param_mode=None, param_values=None, data=None):
+    """
+    run_info.json: the options of a run and the lexical data used, with the keys of the forager CLI's
+    run_info.json where they apply. pipeline is 'evaluate_data', 'lexical' or 'switches'; data are the
+    fluency lists of the run (to record whether UNK was added).
+    """
+    info = {'forager_web_version': __version__,
+            'pipeline': pipeline,
+            'data_file': data_file,
+            'switch': switch,
+            'param_mode': param_mode if switch in specific_params else None,
+            'param_values': ({k: param_values[k] for k in specific_params[switch]}
+                             if param_mode == 'specific' and switch in specific_params else None),
+            'oov_choice': oov_choice,
+            'remove_repeats': remove_repeats,
+            'time_type': time_type,
+            'time_units': time_units,
+            'known_word_rule': KNOWN_WORD_RULE}
+    info.update(lexicon_info())
+    info['vocab_mode'] = 'base'
+    info['unk_added'] = pipeline != 'evaluate_data' and any('UNK' in entry[1] for entry in (data or []))
+    return info
 
 def calculate_switch(switch, fluency_list, semantic_similarity, phon_similarity, norms, times=None, alpha=np.arange(0, 1.1, 0.1), rise=np.arange(0, 1.25, 0.25), fall=np.arange(0, 1.25, 0.25), pei_alpha=PEI_GRID['alpha'], pei_beta=PEI_GRID['beta'], pei_prior=PEI_GRID['prior'], return_probabilities=False):
     '''

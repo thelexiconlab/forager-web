@@ -56,9 +56,10 @@ def get_data_evaluation():
         time_units = request.form.get('time-units', 's')
         remove_repeats = request.form.get('remove-repeats', 'false') == 'true'
         evaluation_message, replacement_df, data_df, data_lists_local = get_evaluation_message(f, user_oov_choice, time_type=time_type, time_units=time_units, remove_repeats=remove_repeats)
-        forager_vocab = pd.read_csv("data/lexical_data/vocab.csv")
+        forager_vocab = get_vocab_table()
         #evaluation_compiled_data = [replacement_df, data_df, forager_vocab]
-        data_results = get_data_results(evaluation_message, replacement_df, data_df, forager_vocab)
+        info = run_info('evaluate_data', f.filename, user_oov_choice, remove_repeats, time_type=time_type, time_units=time_units)
+        data_results = get_data_results(evaluation_message, replacement_df, data_df, forager_vocab, info)
     else:
         abort(400)
     
@@ -68,7 +69,7 @@ def get_data_evaluation():
         #data_lists_global = [(str(idx), words) for idx, words in data_lists_local]
         return data_results
 
-def get_data_results(eval_msg, replacement_df, data_df, vocab):
+def get_data_results(eval_msg, replacement_df, data_df, vocab, info):
 
     # Prepare data and run model for selected features
     
@@ -83,6 +84,7 @@ def get_data_results(eval_msg, replacement_df, data_df, vocab):
         for name, result in results.items():
             filename = name + ".csv"
             zf.writestr(filename, result.to_csv(index=False))
+        zf.writestr('run_info.json', json.dumps(info, indent=2) + '\n')
 
     # Create a base64-encoded version of the zip content
     zip_base64 = base64.b64encode(zip_stream.getvalue()).decode('utf-8')
@@ -169,9 +171,11 @@ def get_results(file, switch, oov_choice, time_type='cumulative', time_units='s'
             if not data_lists_local:
                 return evaluation_error(evaluation_message, replacement_df)
             switch_results, lexical_results = run_switch(data_lists_local, switch, param_mode=param_mode, param_values=param_values)
+            info = run_info('switches', file.filename, oov_choice, remove_repeats, time_type=time_type, time_units=time_units,
+                            switch=switch, param_mode=param_mode, param_values=param_values, data=data_lists_local)
             ind_stats = indiv_desc_stats(lexical_results, switch_results)
             agg_stats = agg_desc_stats(switch_results)
-            forager_vocab = pd.read_csv("data/lexical_data/vocab.csv")
+            forager_vocab = get_vocab_table()
 
             results = {"lexical_results" : lexical_results,
                         "switch_results" : switch_results,
@@ -185,8 +189,10 @@ def get_results(file, switch, oov_choice, time_type='cumulative', time_units='s'
             if not data_lists_local:
                 return evaluation_error(evaluation_message, replacement_df)
             sim_results = run_sims(data_lists_local)
+            info = run_info('lexical', file.filename, oov_choice, remove_repeats, time_type=time_type, time_units=time_units,
+                            data=data_lists_local)
             ind_stats = indiv_desc_stats(sim_results)
-            forager_vocab = pd.read_csv("data/lexical_data/vocab.csv")
+            forager_vocab = get_vocab_table()
             results = {"lexical_results" : sim_results,
                         "individual_descriptive_stats" : ind_stats,
                        "evaluation_results": replacement_df,
@@ -208,6 +214,7 @@ def get_results(file, switch, oov_choice, time_type='cumulative', time_units='s'
         for name, result in results.items(): 
             filename = name + ".csv"
             zf.writestr(filename, result.to_csv(index=False))
+        zf.writestr('run_info.json', json.dumps(info, indent=2) + '\n')
     zip_stream.seek(0)
 
     return send_file(

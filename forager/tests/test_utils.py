@@ -1,4 +1,6 @@
+import base64
 import io
+import json
 import os
 from zipfile import ZipFile
 import numpy as np
@@ -13,12 +15,29 @@ VOCAB = ['cat', 'dog', 'zebra', 'polar bear', 'dik-dik', 'mouse', 'moose', 'hen'
 FREQS = [4.0, 4.2, 3.0, 3.5, 2.0, 3.8, 3.4, 3.3, 0.0001]
 
 
+@pytest.fixture(autouse=True)
+def fresh_lexical_data():
+    # the lexical data and known words are cached by their relative path (data/lexical_data), which
+    # points at the small vocabulary in some tests and at the website's data in others
+    from forager.category import category_terms, known_words
+    from run_foraging_web import _lexicon
+    caches = [category_terms, known_words, _lexicon]
+    for cache in caches:
+        cache.cache_clear()
+    yield
+    for cache in caches:
+        cache.cache_clear()
+
+
 @pytest.fixture
 def small_vocab(tmp_path, monkeypatch):
-    folder = tmp_path / 'data' / 'lexical_data'
+    # a domain folder with only a manifest and the vocabulary (see forager.lexicon)
+    folder = tmp_path / 'data' / 'lexical_data' / 'animals'
     folder.mkdir(parents=True)
-    pd.DataFrame({'word': VOCAB, 'logct': FREQS}).to_csv(folder / 'USE_frequencies.csv', header=False, index=False)
-    pd.DataFrame({'vocab': VOCAB}).to_csv(folder / 'vocab.csv', index=False)   # offered as a download
+    pd.DataFrame({'word': VOCAB, 'logct': FREQS}).to_csv(folder / 'frequencies.csv', header=False, index=False)
+    manifest = {'domain': 'animals', 'frequencies': 'frequencies.csv',
+                'embeddings': {'gte': {'model': 'thenlper/gte-large', 'template': None}}}
+    (folder / 'lexicon.json').write_text(json.dumps(manifest))
     monkeypatch.chdir(tmp_path)
 
 
@@ -102,7 +121,7 @@ def test_common_english_words_are_not_turned_into_animals(small_vocab):
 
 
 def test_matcher_fixes_replace_removed_errors():
-    # optional in the shared matcher; the website passes no fixes yet
+    # optional in the shared matcher; the website passes the fixes of its vocabulary version
     m = VocabMatcher(VOCAB, FREQS, fixes={'dear': 'moose', 'kat': 'cat', 'yeti': 'bigfoot'})
     assert m.match('dear') == ('moose', 'fixed')
     assert m.match('kat') == ('cat', 'fixed')
@@ -117,8 +136,35 @@ def test_matcher_fixes_replace_removed_errors():
 def test_with_the_website_lexical_data(monkeypatch):
     monkeypatch.chdir(REPO_ROOT)
     df, report, data, counts = evaluate("SID,entry\n1,Dik Dik\n1,ring tailed lemur\n1,polarbears\n1,UNK\n", 'exclude')
-    assert data == [(1, ['dik-dik', 'ring-tailed lemur', 'polar bear'])]
+    assert data == [(1, ['dikdik', 'ringtailed lemur', 'polar bear'])]
     assert report['evaluation'].tolist()[-1] == 'EXCLUDE'
+
+
+def test_website_cleaning_uses_the_vocab_version_and_the_known_word_rule(monkeypatch):
+    # as in the forager CLI: words removed as misspellings are replaced, and known words are not typo-corrected
+    monkeypatch.chdir(REPO_ROOT)
+    from run_foraging_web import get_evaluation_message
+    message, report, df, data = get_evaluation_message(
+        upload("SID,entry\n1,dog\n1,dear\n1,kuala\n1,daschund\n1,quokka\n1,dinghy\n"), 'exclude')
+    assert data == [(1, ['dog', 'deer', 'koala', 'dachshund', 'quokka'])]
+    assert report['match'].tolist()[:5] == ['exact', 'fixed', 'fixed', 'fixed', 'exact']
+    assert report['reason'].tolist()[5] == 'oov'           # not "dingo"
+    assert evaluate("SID,entry\n1,dinghy\n")[2] == [(1, ['dingo'])]   # without the rule
+    assert ("Vocabulary: animals, version 2026-12-21 (4,140 words). "
+            "Semantic similarity: cosine of thenlper/gte-large embeddings.") in message
+
+
+def test_website_lexical_data(monkeypatch):
+    monkeypatch.chdir(REPO_ROOT)
+    from run_foraging_web import get_lexical_data, get_vocab_table
+    norms, sim, phon, freqs, labels = get_lexical_data()
+    assert len(labels) == 4140 and sim.shape == phon.shape == (4140, 4140) and freqs.shape == (4140,)
+    assert 'UNK' not in labels and 'kuala' not in labels and 'koala' in labels
+    assert get_vocab_table()['vocab'].tolist() == labels
+    # the arrays are copies: create_history_variables changes the matrices it gets
+    sim[:] = 0
+    phon[:] = 0
+    assert get_lexical_data()[1].max() > 0 and get_lexical_data()[2].max() > 0
 
 
 # ---------------------------------------------------------------- get_evaluation_message and the routes
@@ -175,6 +221,35 @@ def test_evaluate_route_passes_remove_repeats(small_vocab):
         'filename': (upload("SID,entry\n1,cat\n1,cat\n"), 'f.csv'), 'selected-oov': 'exclude',
         'remove-repeats': 'true'}, content_type='multipart/form-data')
     assert 'We removed 1 consecutive repeat(s)' in response.get_json()['message']
+
+
+def test_run_info_in_the_zip_files(monkeypatch):
+    monkeypatch.chdir(REPO_ROOT)
+    from application import application
+    client = application.test_client()
+
+    response = client.post('/evaluate-data', data={
+        'filename': (upload("SID,entry\n1,cat\n1,dog\n"), 'f.csv'), 'selected-oov': 'exclude'},
+        content_type='multipart/form-data')
+    with ZipFile(io.BytesIO(base64.b64decode(response.get_json()['zipContent']))) as zf:
+        info = json.loads(zf.read('run_info.json'))
+        vocab = pd.read_csv(zf.open('forager_vocab.csv'))
+    assert info['pipeline'] == 'evaluate_data' and info['data_file'] == 'f.csv'
+    assert info['embeddings'] == 'gte' and info['embedding_model'] == 'thenlper/gte-large'
+    assert info['vocab_version'] == '2026-12-21' and info['vocab_size'] == 4140 == len(vocab)
+    assert info['known_word_rule'] is True and info['vocab_mode'] == 'base' and info['unk_added'] is False
+    assert vocab.columns.tolist() == ['vocab', 'source']
+
+    response = client.post('/run-model', data={
+        'filename': (upload("SID,entry\n1,cat\n1,qwxzy\n1,dog\n"), 'g.csv'), 'selected-oov': 'random',
+        'selected-switch': 'delta', 'param-mode': 'specific', 'param-rise': '0.5', 'param-fall': '0.25'},
+        content_type='multipart/form-data')
+    assert response.status_code == 200
+    with ZipFile(io.BytesIO(response.data)) as zf:
+        info = json.loads(zf.read('run_info.json'))
+    assert info['pipeline'] == 'switches' and info['switch'] == 'delta' and info['oov_choice'] == 'random'
+    assert info['param_mode'] == 'specific' and info['param_values'] == {'rise': 0.5, 'fall': 0.25}
+    assert info['unk_added'] is True
 
 
 # ---------------------------------------------------------------- response times
